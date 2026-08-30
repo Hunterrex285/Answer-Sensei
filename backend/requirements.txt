@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+python-multipart
+
+pydantic
+pydantic-settings
+
+google-genai
+
+PyMuPDF
+Pillow
