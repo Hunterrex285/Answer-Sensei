@@ -1,6 +1,7 @@
 import type { ExtractionResult } from "@/types/assessment";
 
-const API_BASE_URL = "http://localhost:8000";
+const API_URL =
+  import.meta.env["VITE_API_URL"] ?? "http://localhost:8000";
 
 export async function extractAssessment(
   questionPaper: File,
@@ -12,7 +13,7 @@ export async function extractAssessment(
   formData.append("answer_sheet", answerSheet);
 
   const response = await fetch(
-    `${API_BASE_URL}/api/extraction/`,
+    `${API_URL}/api/extraction/`,
     {
       method: "POST",
       body: formData,
