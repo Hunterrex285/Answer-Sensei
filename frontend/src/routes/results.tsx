@@ -5,9 +5,11 @@ import {
   FileCheck2,
   FileText,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { PdfAnswerSheet } from "@/components/pdf-answer-sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAssessment } from "@/context/assessment-context";
 import { cn } from "@/lib/utils";
 import { useObjectUrl } from "@/hooks/use-object-url";
@@ -28,6 +30,7 @@ export const Route = createFileRoute("/results")({
 });
 
 function ResultsPage() {
+  const [tab, setTab] = useState("questions");
   const {
     questions,
     answers,
@@ -40,6 +43,10 @@ function ResultsPage() {
 
   const activeQuestion =
     questions.find((q) => q.id === selectedQuestionId) ?? null;
+  const questionLabels = new Set(questions.map((question) => question.label));
+  const unresolvedAnswers = answers.filter(
+    (answer) => answer.question_label === null || !questionLabels.has(answer.question_label),
+  );
 
   /*
    * For now we only use Gemini's explicit question_label.
@@ -54,6 +61,28 @@ function ResultsPage() {
           answer.question_label === activeQuestion.label,
       )
     : [];
+
+  const isPdf = answerSheet?.type === "application/pdf" || /\.pdf$/i.test(answerSheet?.name ?? "");
+  const regionPages = [...new Set(
+    activeAnswers.flatMap((answer) => answer.regions.map((region) => region.page))
+      .filter((page) => Number.isInteger(page) && page > 0),
+  )].sort((a, b) => a - b);
+  const firstRegionPage = regionPages[0] ?? 1;
+
+  const renderHighlights = (page: number) => activeAnswers.flatMap((answer) =>
+    answer.regions.map((region, index) => region.page === page && (
+      <div
+        key={`${answer.id}-${index}`}
+        className="pointer-events-none absolute rounded-md border-2 border-success bg-success/15"
+        style={{
+          top: `${region.box.y * 100}%`,
+          left: `${region.box.x * 100}%`,
+          width: `${region.box.width * 100}%`,
+          height: `${region.box.height * 100}%`,
+        }}
+      />
+    )),
+  );
 
   useEffect(() => {
   const firstQuestion = questions[0];
@@ -70,10 +99,12 @@ function ResultsPage() {
   return (
     <AppShell breadcrumb="Exams">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-
-          {/* Question list */}
-          <section className="min-w-0">
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList aria-label="Assessment report">
+            <TabsTrigger value="questions">Questions</TabsTrigger>
+            <TabsTrigger value="answer-sheet">{isPdf ? "Answer PDF" : "Answer sheet"}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="questions" className="min-w-0">
             <div className="mb-5">
               <h1 className="font-display text-lg font-bold tracking-tight sm:text-xl">
                 Assessment Report
@@ -113,11 +144,10 @@ function ResultsPage() {
                         )}
                       >
                         <button
-                          onClick={() =>
-                            setSelectedQuestionId(
-                              open ? null : question.id,
-                            )
-                          }
+                          onClick={() => {
+                            setSelectedQuestionId(question.id);
+                            setTab("answer-sheet");
+                          }}
                           className="flex w-full items-start gap-3 p-4 text-left"
                         >
                           {/* Question number */}
@@ -196,81 +226,65 @@ function ResultsPage() {
                 })}
               </ol>
             )}
-          </section>
 
-          {/* Answer sheet */}
-          <aside className="min-w-0">
-            <div className="lg:sticky lg:top-20">
+            {unresolvedAnswers.length > 0 && (
+              <section className="mt-6 rounded-2xl border bg-card p-4">
+                <h2 className="text-sm font-semibold">Unresolved labels</h2>
+                <ul className="mt-2 divide-y text-sm">
+                  {unresolvedAnswers.map((answer) => (
+                    <li key={answer.id} className="flex justify-between gap-3 py-2">
+                      <span>{answer.question_label ?? "No label detected"}</span>
+                      <span className="text-muted-foreground">
+                        {answer.regions.length} {answer.regions.length === 1 ? "region" : "regions"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </TabsContent>
+
+          <TabsContent value="answer-sheet" className="min-w-0">
+            <div className="mx-auto max-w-3xl">
               <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-
-                {/* Header */}
-                <div className="flex items-center justify-between gap-2 bg-primary px-4 py-3 text-primary-foreground">
-                  <span className="flex items-center gap-2 text-sm font-semibold">
-                    <FileCheck2 className="h-4 w-4" />
-                    Answer Sheet
-                  </span>
-
-                  <span className="rounded-full bg-primary-foreground/15 px-2.5 py-1 text-xs font-semibold">
-                    {answers.length} answers
-                  </span>
+                <div className="flex items-center gap-2 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">
+                  <FileCheck2 className="h-4 w-4" />
+                  {activeQuestion ? `Answer sheet · ${activeQuestion.label}` : "Answer sheet"}
                 </div>
-
-                {/* Image */}
-                <div className="relative max-h-[70vh] overflow-y-auto">
-                  {!answerSheetUrl ? (
-                    <div className="flex min-h-80 items-center justify-center p-8">
-                      <EmptyState
-                        title="No answer sheet"
-                        description="The uploaded answer sheet is not available."
-                      />
-                    </div>
-                  ) : (
+                {answerSheet && isPdf ? (
+                  <PdfAnswerSheet
+                    key={selectedQuestionId}
+                    file={answerSheet}
+                    initialPage={firstRegionPage}
+                    renderHighlights={renderHighlights}
+                  />
+                ) : answerSheetUrl ? (
+                  <div className="max-h-[70vh] overflow-auto">
                     <div className="relative">
-                      <img
-                        src={answerSheetUrl}
-                        alt="Student handwritten answer sheet"
-                        className="block w-full"
-                      />
-
-                      {/* Answer regions */}
-                      {activeAnswers.flatMap(
-                        (answer) =>
-                          answer.regions.map(
-                            (region, index) => (
-                              <div
-                                key={`${answer.id}-${index}`}
-                                className="pointer-events-none absolute rounded-md border-2 border-success bg-success/15 transition-all duration-300"
-                                style={{
-                                  top: `${region.box.y * 100}%`,
-                                  left: `${region.box.x * 100}%`,
-                                  width: `${region.box.width * 100}%`,
-                                  height: `${region.box.height * 100}%`,
-                                }}
-                              >
-                                <span className="absolute -top-3 -left-3 grid h-6 w-6 place-items-center rounded-full bg-success text-[10px] font-bold text-success-foreground shadow">
-                                  {activeQuestion?.label}
-                                </span>
-                              </div>
-                            ),
-                          ),
-                      )}
+                      <img src={answerSheetUrl} alt="Student answer sheet" className="block w-full" />
+                      {renderHighlights(1)}
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No answer sheet"
+                    description="The uploaded answer sheet is not available."
+                  />
+                )}
               </div>
 
               <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
 
                 {activeQuestion
-                  ? activeAnswers.length > 0
-                    ? "Selected answer region highlighted on the sheet."
+                  ? regionPages.length > 0
+                    ? `Highlighted on ${regionPages.length === 1 ? "page" : "pages"} ${regionPages.join(", ")}.`
                     : "No explicitly mapped answer region found."
                   : "Select a question to locate its answer."}
               </p>
             </div>
-          </aside>
-        </div>
+          </TabsContent>
+        </Tabs>
       </div>
     </AppShell>
   );

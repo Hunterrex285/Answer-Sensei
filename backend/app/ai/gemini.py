@@ -1,8 +1,18 @@
 from app.schemas.extraction import Answer
 import base64
+import logging
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from google import genai
+
+logger = logging.getLogger("uvicorn.error")
+
+
+class InvalidGeminiAnswerResponse(Exception):
+    def __init__(self, page_number: int):
+        super().__init__(f"Invalid Gemini answer response on page {page_number}")
+        self.page_number = page_number
+
 
 class GeminiQuestion(BaseModel):
     label: str
@@ -155,10 +165,11 @@ Return only the requested structured data.
 
 class GeminiService:
 
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, model: str):
         self.client = genai.Client(api_key=api_key)
+        self.model = model
 
-    def extract_questions_from_page(
+    async def extract_questions_from_page(
         self,
         image_path: str,
     ) -> GeminiQuestions:
@@ -168,8 +179,8 @@ class GeminiService:
 
         image_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
-        interaction = self.client.interactions.create(
-            model="gemini-3.6-flash",
+        interaction = await self.client.aio.interactions.create(
+            model=self.model,
             input=[
                 {
                     "type": "image",
@@ -192,7 +203,7 @@ class GeminiService:
             interaction.output_text
         )
 
-    def extract_answers_from_page(
+    async def extract_answers_from_page(
     self,
     image_path: str,
     page_number: int,
@@ -203,8 +214,8 @@ class GeminiService:
 
         image_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
-        interaction = self.client.interactions.create(
-            model="gemini-3.6-flash",
+        interaction = await self.client.aio.interactions.create(
+            model=self.model,
             input=[
                 {
                     "type": "image",
@@ -223,6 +234,15 @@ class GeminiService:
             },
         )
 
-        return GeminiAnswers.model_validate_json(
-            interaction.output_text
-        )
+        output = interaction.output_text
+        try:
+            return GeminiAnswers.model_validate_json(output)
+        except ValidationError:
+            logger.warning(
+                "Gemini: invalid answer response, page=%d chars=%d status=%s output_tokens=%s",
+                page_number,
+                len(output or ""),
+                getattr(interaction, "status", None),
+                getattr(getattr(interaction, "usage", None), "total_output_tokens", None),
+            )
+            raise InvalidGeminiAnswerResponse(page_number) from None

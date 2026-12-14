@@ -4,7 +4,6 @@ import { useEffect } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { useAssessment } from "@/context/assessment-context";
-import { extractAssessment } from "@/services/assessment-api";
 
 export const Route = createFileRoute("/extracting")({
   head: () => ({
@@ -19,48 +18,32 @@ export const Route = createFileRoute("/extracting")({
 
 function ExtractingPage() {
   const navigate = useNavigate();
-
-  const {
-    questionPaper,
-    answerSheet,
-    setQuestions,
-    setAnswers,
-  } = useAssessment();
+  const { extractionStatus, extractionError: errorMessage } = useAssessment();
 
   useEffect(() => {
-    if (!questionPaper || !answerSheet) {
-      navigate({ to: "/" });
-      return;
-    }
+    if (extractionStatus === "idle") void navigate({ to: "/" });
+    if (extractionStatus === "success") void navigate({ to: "/results" });
+  }, [extractionStatus, navigate]);
 
-    const runExtraction = async () => {
-      try {
-        const result = await extractAssessment(
-          questionPaper,
-          answerSheet,
-        );
-
-        setQuestions(result.questions);
-        setAnswers(result.answers);
-
-        navigate({ to: "/results" });
-      } catch (error) {
-        console.error("Assessment extraction failed:", error);
-
-        // For the first iteration, send the user back.
-        // We'll add a proper error state afterwards.
-        navigate({ to: "/" });
-      }
-    };
-
-    runExtraction();
-  }, [
-    questionPaper,
-    answerSheet,
-    setQuestions,
-    setAnswers,
-    navigate,
-  ]);
+  if (errorMessage) {
+    return (
+      <AppShell breadcrumb="Exams">
+        <div className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center px-4 text-center">
+          <div role="alert">
+            <h1 className="font-display text-2xl font-bold">Extraction failed</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{errorMessage}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate({ to: "/" })}
+            className="mt-6 rounded-full bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground"
+          >
+            Back to uploads
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell breadcrumb="Exams">

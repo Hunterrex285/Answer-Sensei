@@ -6,25 +6,35 @@ const API_URL =
 export async function extractAssessment(
   questionPaper: File,
   answerSheet: File,
+  signal: AbortSignal,
 ): Promise<ExtractionResult> {
   const formData = new FormData();
 
   formData.append("question_paper", questionPaper);
   formData.append("answer_sheet", answerSheet);
 
+  const startedAt = performance.now();
+  console.info("[extraction] Sending POST /api/extraction/");
   const response = await fetch(
     `${API_URL}/api/extraction/`,
     {
       method: "POST",
       body: formData,
+      signal,
     },
   );
+  console.info("[extraction] HTTP response", {
+    status: response.status,
+    elapsedMs: Math.round(performance.now() - startedAt),
+  });
 
   if (!response.ok) {
-    const message = await response.text();
-
+    const error = await response.json().catch(() => null);
+    const detail = error?.detail;
     throw new Error(
-      `Extraction failed (${response.status}): ${message}`,
+      typeof detail === "string"
+        ? detail
+        : `The server could not extract the documents (HTTP ${response.status}).`,
     );
   }
 

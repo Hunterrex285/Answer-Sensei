@@ -36,19 +36,24 @@ function UploadPage() {
   answerSheet,
   setQuestionPaper,
   setAnswerSheet,
+  extractionStatus,
+  startExtraction,
 } = useAssessment();
   const inputRefs = {
     question: useRef<HTMLInputElement>(null),
     answer: useRef<HTMLInputElement>(null),
   };
 
+  const pending = extractionStatus === "pending";
   const ready =
+  !pending &&
   questionPaper !== null &&
   answerSheet !== null;
 
   const pick = (slot: Slot) => inputRefs[slot].current?.click();
 
   const onFile = (slot: Slot, list: FileList | null) => {
+    if (pending) return;
   const file = list?.[0];
 
   if (!file) {
@@ -93,7 +98,7 @@ function UploadPage() {
             hint="PDF, JPG or PNG"
             file={questionPaper?.name ?? null}
             onPick={() => pick("question")}
-            onClear={() => setQuestionPaper(null)}
+            onClear={() => { if (!pending) setQuestionPaper(null); }}
           />
           <UploadCard
             title="Upload"
@@ -101,13 +106,14 @@ function UploadPage() {
             hint="PDF, JPG or PNG"
             file={answerSheet?.name ?? null}
             onPick={() => pick("answer")}
-            onClear={() => setAnswerSheet(null)}
+            onClear={() => { if (!pending) setAnswerSheet(null); }}
           />
         </div>
 
         <input
           ref={inputRefs.question}
           type="file"
+          disabled={pending}
           accept=".pdf,image/*"
           className="hidden"
           onChange={(e) => onFile("question", e.target.files)}
@@ -115,6 +121,7 @@ function UploadPage() {
         <input
           ref={inputRefs.answer}
           type="file"
+          disabled={pending}
           accept=".pdf,image/*"
           className="hidden"
           onChange={(e) => onFile("answer", e.target.files)}
@@ -122,7 +129,9 @@ function UploadPage() {
 
         <button
           disabled={!ready}
-          onClick={() => navigate({ to: "/extracting" })}
+          onClick={() => {
+            if (startExtraction()) void navigate({ to: "/extracting" });
+          }}
           className={cn(
             "mt-10 rounded-full px-8 py-3 text-sm font-semibold transition-all",
             ready

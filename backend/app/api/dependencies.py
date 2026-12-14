@@ -11,6 +11,7 @@ def get_gemini_service() -> GeminiService:
 
     return GeminiService(
         api_key=settings.gemini_api_key,
+        model=settings.gemini_model,
     )
 
 
